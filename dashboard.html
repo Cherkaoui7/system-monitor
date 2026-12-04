@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System Monitor</title>
+<style>
+:root{color-scheme:dark;--bg:#090e1c;--panel:#121a2d;--muted:#8fa0bd;--text:#eef3ff;--line:#23304a;--blue:#6da8ff;--green:#49d7a0;--purple:#be8cff;--amber:#ffbd73;--red:#ff6b78}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at top,#18294b,var(--bg) 55%);color:var(--text);font:14px/1.45 system-ui,-apple-system,sans-serif}
+main{max-width:1480px;margin:auto;padding:22px 20px 54px}
+header,.controls,.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{margin:0;font-size:24px;letter-spacing:-.02em}
+h2{font-size:15px;margin:0}
+.muted,small{color:var(--muted)}
+button,input,select,a.button{background:#1b2740;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:inherit}
+button,a.button{cursor:pointer;text-decoration:none;transition:border-color .15s,background .15s}
+button:hover,a.button:hover{border-color:var(--blue);background:#223150}
+button:disabled{opacity:.45;cursor:not-allowed}
+input{width:76px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:3px 9px;border-radius:999px;border:1px solid var(--line);background:#152038}
+.pill.good{border-color:#265b48;color:var(--green);background:#102922}
+.pill.warn{border-color:#694922;color:var(--amber);background:#2d2011}
+.pill.bad{border-color:#722833;color:var(--red);background:#33151d}
+.card,.panel{background:linear-gradient(145deg,#17233b,#101829);border:1px solid var(--line);border-radius:14px;padding:15px;min-width:0}
+.grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:11px;margin:16px 0}
+.metric{font-size:23px;font-weight:700;margin:4px 0;letter-spacing:-.02em}
+.label{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+.layout{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.chart-wrap{position:relative;margin-top:10px}
+canvas{width:100%;height:170px;display:block}
+.tooltip{position:fixed;pointer-events:none;z-index:20;display:none;background:#0b1222ee;border:1px solid var(--blue);border-radius:8px;padding:6px 9px;font-size:12px;white-space:nowrap;box-shadow:0 8px 24px #0008}
+table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+th,td{text-align:left;padding:6px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+th{color:var(--muted);font-weight:500}
+tbody tr:last-child td{border:0}
+.kill-btn{padding:2px 7px;font-size:11px;border-radius:6px;color:var(--red);border-color:#542632;background:#2a1620}
+.kill-btn:hover{border-color:var(--red);background:#441c28}
+.alert{display:none;border:1px solid var(--red);background:#471f2a;color:#ffd9dd;padding:11px 14px;border-radius:10px;margin-top:12px}
+.stack{display:grid;gap:7px;margin-top:10px}
+.core-row{display:grid;grid-template-columns:64px 1fr 48px;align-items:center;gap:8px;font-size:12px}
+.bar-bg{height:8px;border-radius:999px;background:#0d1424;overflow:hidden;border:1px solid var(--line)}
+.bar-fill{height:100%;border-radius:999px;transition:width .25s ease}
+.item{border-bottom:1px solid var(--line);padding:8px 0}
+.item:last-child{border:0}
+.inline{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.span-2{grid-column:1/-1}
+.warn{color:var(--amber)}
+.delta-up{color:var(--amber)}
+.delta-down{color:var(--green)}
+.toast{position:fixed;right:20px;bottom:20px;z-index:30;background:#16233d;border:1px solid var(--blue);color:var(--text);padding:10px 14px;border-radius:10px;box-shadow:0 10px 28px #0009;display:none;font-size:13px}
+.modal-backdrop{position:fixed;inset:0;z-index:40;background:#040812cc;display:none;align-items:center;justify-content:center;padding:16px}
+.modal-box{max-width:420px;width:100%;background:linear-gradient(145deg,#182540,#101829);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 18px 40px #000b}
+.modal-actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+.btn-danger{border-color:#722833;background:#3a1822;color:#ffd9dd}
+.btn-danger:hover{border-color:var(--red);background:#4d1e2b}
+@media(max-width:1100px){.grid{grid-template-columns:repeat(3,1fr)}}
+@media(max-width:760px){.grid{grid-template-columns:repeat(2,1fr)}.layout{grid-template-columns:1fr}.span-2{grid-column:auto}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div>
+    <div class="inline">
+      <h1>System Monitor</h1>
+      <span id="connBadge" class="pill">Connecting…</span>
+      <span id="healthBadge" class="pill good">Healthy</span>
+    </div>
+    <div class="muted" id="sysMeta">Loading system profile…</div>
+    <div class="muted" id="updated">Waiting for sample…</div>
+  </div>
+  <div class="controls">
+    <label class="muted">Interval <input id="interval" type="number" min=".3" max="10" step=".1" value="1">s</label>
+    <label class="muted">Probe <input id="probeHost" type="text" value="1.1.1.1" style="width:105px">:<input id="probePort" type="number" min="1" max="65535" value="443" style="width:66px"></label>
+    <button id="apply">Apply</button>
+    <button id="pause">Pause</button>
+    <button id="speed">Speed test</button>
+    <button id="notifyBtn">Alerts: Off</button>
+    <a class="button" href="/api/history.csv" download="system_history.csv">Export CSV</a>
+    <a class="button" href="/api/report" download="diagnostic_report.html">Diagnostic report</a>
+    <button id="reset">Reset history</button>
+  </div>
+</header>
+<div id="alert" class="alert"></div>
+
+<section class="grid">
+  <div class="card"><div class="label">CPU</div><div class="metric" id="cpu">—</div><small id="cpuClock">Waiting…</small></div>
+  <div class="card"><div class="label">RAM &amp; Swap</div><div class="metric" id="ram">—</div><small id="ramDetail">Waiting…</small></div>
+  <div class="card"><div class="label">Storage</div><div class="metric" id="disk">—</div><small id="diskDetail"></small></div>
+  <div class="card"><div class="label">Disk I/O</div><div class="metric" id="diskIo">—</div><small id="diskIoDetail">Read / Write rate</small></div>
+  <div class="card"><div class="label">Latency</div><div class="metric" id="latency">—</div><small id="networkQuality">Connection probe</small></div>
+  <div class="card"><div class="label">Network Down</div><div class="metric" id="recv">—</div><small>Current receive rate</small></div>
+  <div class="card"><div class="label">Network Up</div><div class="metric" id="sent">—</div><small>Current send rate</small></div>
+  <div class="card"><div class="label">CPU Temp</div><div class="metric" id="cpuTemp">—</div><small id="cpuTempDetail">Sensor readout</small></div>
+  <div class="card"><div class="label">GPU</div><div class="metric" id="gpu">Unavailable</div><small id="gpuDetail">Detecting adapter…</small></div>
+  <div class="card"><div class="label">Battery &amp; Thermal</div><div class="metric" id="battery">Unavailable</div><small id="batteryDetail"></small></div>
+</section>
+
+<section class="layout">
+  <div class="panel"><div class="panel-head"><h2>CPU history</h2><small id="cpuStats" class="muted"></small></div><div class="chart-wrap"><canvas id="cpuChart"></canvas></div></div>
+  <div class="panel"><div class="panel-head"><h2>RAM history</h2><small id="ramStats" class="muted"></small></div><div class="chart-wrap"><canvas id="ramChart"></canvas></div></div>
+  <div class="panel"><div class="panel-head"><h2>Network throughput</h2><small id="netStats" class="muted">Down / Up</small></div><div class="chart-wrap"><canvas id="netChart"></canvas></div></div>
+  <div class="panel"><div class="panel-head"><h2>Disk I/O throughput</h2><small id="diskStats" class="muted">Read / Write</small></div><div class="chart-wrap"><canvas id="diskChart"></canvas></div></div>
+  <div class="panel span-2" id="gpuChartPanel" style="display:none"><div class="panel-head"><h2>NVIDIA GPU history</h2><small id="gpuStats" class="muted"></small></div><div class="chart-wrap"><canvas id="gpuChart"></canvas></div></div>
+
+  <div class="panel"><h2>Per-core CPU heatmap</h2><div id="cores" class="stack"></div></div>
+  <div class="panel"><h2>Top processes by CPU</h2><div id="cpuTable"></div></div>
+  <div class="panel"><h2>Top processes by memory</h2><div id="memTable"></div></div>
+  <div class="panel" id="gpuProcPanel" style="display:none"><h2>NVIDIA GPU processes</h2><div id="gpuProcesses" class="muted">Unavailable</div></div>
+
+  <div class="panel span-2">
+    <div class="panel-head">
+      <h2>Process Explorer</h2>
+      <div class="inline">
+        <input id="procSearch" type="text" placeholder="Filter name or PID…" style="width:200px">
+        <select id="procSort">
+          <option value="cpu">Sort: CPU %</option>
+          <option value="memory">Sort: RAM %</option>
+          <option value="memory_mb">Sort: RAM MB</option>
+          <option value="name">Sort: Name</option>
+          <option value="pid">Sort: PID</option>
+        </select>
+        <button id="procRefresh">Refresh</button>
+      </div>
+    </div>
+    <div id="procSearchTable" class="muted" style="margin-top:6px">Type a name or PID or click Refresh to inspect running processes.</div>
+  </div>
+
+  <div class="panel"><h2>Memory-growth watch</h2><div id="leaks" class="muted">Collecting trend data…</div></div>
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Event timeline &amp; spike snapshots</h2>
+      <select id="eventFilter">
+        <option value="all">All events</option>
+        <option value="spike">Spikes only</option>
+        <option value="alert">Alerts only</option>
+      </select>
+    </div>
+    <div id="events" class="stack muted">No events yet</div>
+  </div>
+
+  <div class="panel"><h2>Speed test</h2><div id="speedResult" class="muted">Not run</div></div>
+
+  <div class="panel">
+    <h2>Session comparison</h2>
+    <div class="inline">
+      <input id="sessionName" placeholder="Session name" style="width:150px">
+      <button id="sessionStart">Start</button>
+      <button id="sessionStop">Stop</button>
+    </div>
+    <div id="sessionStatus" class="muted" style="margin-top:8px">No active session</div>
+    <div class="inline" style="margin-top:10px">
+      <select id="sessionA"></select>
+      <select id="sessionB"></select>
+      <button id="compare">Compare</button>
+      <button id="deleteSession">Delete A</button>
+    </div>
+    <div id="comparison" class="muted" style="margin-top:10px">No comparison selected</div>
+  </div>
+
+  <div class="panel span-2">
+    <h2>Alert settings</h2>
+    <div class="inline" style="margin-top:8px">
+      <label>CPU °C <input id="aCpuTemp" type="number" value="85"></label>
+      <label>GPU °C <input id="aGpuTemp" type="number" value="85"></label>
+      <label>CPU % <input id="aCpu" type="number" value="95"></label>
+      <label>RAM % <input id="aRam" type="number" value="95"></label>
+      <label>Latency ms <input id="aLatency" type="number" value="250"></label>
+      <label>Hold s <input id="aHold" type="number" value="10"></label>
+      <label>Cooldown s <input id="aCooldown" type="number" value="300"></label>
+      <label>Hysteresis <input id="aHysteresis" type="number" value="2"></label>
+      <button id="saveAlerts">Save alerts</button>
+    </div>
+    <small>Alerts fire only after a threshold stays exceeded for the hold duration.</small>
+  </div>
+</section>
+</main>
+<div id="chartTooltip" class="tooltip"></div>
+<div id="toast" class="toast"></div>
+<div id="confirmModal" class="modal-backdrop">
+  <div class="modal-box">
+    <div id="confirmMsg" style="font-size:15px"></div>
+    <div class="modal-actions">
+      <button id="confirmCancel">Cancel</button>
+      <button id="confirmOk" class="btn-danger">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const settingsIds=["interval","probeHost","probePort"];
+const alertFieldIds=["aCpuTemp","aGpuTemp","aCpu","aRam","aLatency","aHold","aCooldown","aHysteresis"];
+const chartMeta=new Map();
+let isPaused=false, settingsDirty=false, alertsDirty=false, notifyEnabled=false;
+let lastData=null, historyCache=[], sysInfo=null, toastTimer=null, procTimer=null;
+const notifiedKeys=new Set();
+
+settingsIds.forEach(id=>$(id).addEventListener("input",()=>{settingsDirty=true}));
+alertFieldIds.forEach(id=>$(id).addEventListener("input",()=>{alertsDirty=true}));
+
+function showToast(msg){
+  const el=$("toast");
+  el.textContent=msg;
+  el.style.display="block";
+  clearTimeout(toastTimer);
+  toastTimer=setTimeout(()=>{el.style.display="none"},2600);
+}
+function askConfirm(msg){
+  return new Promise(resolve=>{
+    const modal=$("confirmModal");
+    if(!modal||typeof modal.style==="undefined"){resolve(true);return}
+    $("confirmMsg").textContent=msg;
+    modal.style.display="flex";
+    const done=ok=>{
+      modal.style.display="none";
+      $("confirmOk").onclick=null;$("confirmCancel").onclick=null;
+      resolve(ok);
+    };
+    $("confirmOk").onclick=()=>done(true);
+    $("confirmCancel").onclick=()=>done(false);
+  });
+}
+function rate(n){if(n==null)return"—";const u=["B/s","KB/s","MB/s","GB/s"];let i=0;while(n>=1024&&i<3){n/=1024;i++}return`${n.toFixed(1)} ${u[i]}`}
+function fmtUptime(s){
+  if(s==null)return"—";
+  const d=Math.floor(s/86400),h=Math.floor((s%86400)/3600),m=Math.floor((s%3600)/60);
+  return(d?`${d}d `:"")+(h?`${h}h `:"")+`${m}m`;
+}
+function fmtSecs(s){
+  if(s==null||s<=0)return"";
+  const h=Math.floor(s/3600),m=Math.floor((s%3600)/60);
+  return h?`${h}h ${m}m left`:`${m}m left`;
+}
+function barColor(v){return v>=85?"var(--red)":v>=60?"var(--amber)":"var(--green)"}
+
+function drawChart(id,seriesList,opts={}){
+  const c=$(id),r=c.getBoundingClientRect(),d=devicePixelRatio||1;
+  if(r.width<=0||r.height<=0)return;
+  c.width=Math.max(1,r.width*d);c.height=Math.max(1,r.height*d);
+  const ctx=c.getContext("2d");ctx.scale(d,d);
+  const w=r.width,h=r.height,padL=42,padR=8,padT=10,padB=18;
+  ctx.clearRect(0,0,w,h);
+  const allVals=seriesList.flatMap(s=>s.values).filter(v=>v!=null);
+  const maxY=opts.fixedMax!=null?opts.fixedMax:Math.max(opts.minScale||10,...allVals,1)*1.15;
+  const formatY=opts.formatY||(v=>Math.round(v)+"%");
+
+  ctx.strokeStyle="#23304a";ctx.fillStyle="#8fa0bd";ctx.font="11px system-ui";
+  [0,0.5,1].forEach(frac=>{
+    const val=maxY*frac,y=h-padB-(h-padT-padB)*frac;
+    ctx.beginPath();ctx.moveTo(padL,y);ctx.lineTo(w-padR,y);ctx.stroke();
+    ctx.fillText(formatY(val),2,y+4);
+  });
+
+  const timestamps=opts.timestamps||[];
+  chartMeta.set(id,{seriesList,timestamps,maxY,padL,padR,padT,padB,formatY});
+  if(allVals.length<2)return;
+
+  seriesList.forEach(s=>{
+    const vals=s.values;
+    ctx.beginPath();ctx.strokeStyle=s.color;ctx.lineWidth=2.2;
+    let penDown=false,firstX=null,lastX=null;
+    vals.forEach((v,i)=>{
+      if(v==null){penDown=false;return}
+      const xx=padL+i*(w-padL-padR)/Math.max(vals.length-1,1);
+      const yy=h-padB-(h-padT-padB)*Math.max(0,Math.min(maxY,v))/maxY;
+      if(firstX===null)firstX=xx;
+      lastX=xx;
+      if(penDown)ctx.lineTo(xx,yy);else{ctx.moveTo(xx,yy);penDown=true}
+    });
+    ctx.stroke();
+    if(s.fill&&firstX!==null&&lastX!==null){
+      ctx.lineTo(lastX,h-padB);ctx.lineTo(firstX,h-padB);ctx.closePath();
+      const grad=ctx.createLinearGradient(0,padT,0,h-padB);
+      grad.addColorStop(0,s.color+"44");grad.addColorStop(1,s.color+"03");
+      ctx.fillStyle=grad;ctx.fill();
+    }
+  });
+}
+
+function attachChartTooltip(id){
+  const c=$(id),tip=$("chartTooltip");
+  c.addEventListener("mousemove",ev=>{
+    const meta=chartMeta.get(id);if(!meta)return;
+    const rect=c.getBoundingClientRect();
+    const len=Math.max(...meta.seriesList.map(s=>s.values.length),0);
+    if(len<2)return;
+    const rel=Math.max(0,Math.min(1,(ev.clientX-rect.left-meta.padL)/Math.max(1,rect.width-meta.padL-meta.padR)));
+    const idx=Math.round(rel*(len-1));
+    const ts=meta.timestamps[idx]?new Date(meta.timestamps[idx]).toLocaleTimeString():`Sample ${idx+1}`;
+    const lines=meta.seriesList.map(s=>{
+      const v=s.values[idx];
+      return`<span style="color:${s.color}">●</span> ${esc(s.label)}: <b>${v==null?"—":meta.formatY(v)}</b>`;
+    });
+    tip.innerHTML=`<div class="muted">${esc(ts)}</div>${lines.join("<br>")}`;
+    tip.style.display="block";
+    tip.style.left=Math.min(window.innerWidth-210,ev.clientX+14)+"px";
+    tip.style.top=Math.max(10,ev.clientY-46)+"px";
+  });
+  c.addEventListener("mouseleave",()=>{tip.style.display="none"});
+}
+["cpuChart","ramChart","netChart","diskChart","gpuChart"].forEach(attachChartTooltip);
+
+function procTable(rows,key,label,showActions=true){
+  if(!rows?.length)return'<span class="muted">No process data</span>';
+  return`<table><thead><tr><th>Process</th><th>PID</th><th>${label}</th><th>RAM MB</th>${showActions?"<th></th>":""}</tr></thead><tbody>${
+    rows.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.pid}</td><td>${Number(p[key]||0).toFixed(1)}%</td><td>${Number(p.memory_mb||0).toFixed(1)}</td>${
+      showActions?`<td><button class="kill-btn" data-pid="${p.pid}" data-name="${esc(p.name)}" title="Terminate process">End</button></td>`:""
+    }</tr>`).join("")
+  }</tbody></table>`;
+}
+
+function seriesSummary(vals,suffix="%"){
+  const nums=vals.filter(v=>v!=null);
+  if(!nums.length)return"";
+  const avg=nums.reduce((a,b)=>a+b,0)/nums.length;
+  const peak=Math.max(...nums);
+  return`Avg ${avg.toFixed(1)}${suffix} · Peak ${peak.toFixed(1)}${suffix}`;
+}
+
+function clearSampleView(paused){
+  $("updated").textContent=paused?"Paused — waiting for sample":"Waiting for sample…";
+  ["cpu","ram","disk","diskIo","latency","recv","sent","cpuTemp"].forEach(id=>$(id).textContent="—");
+  ["cpuClock","ramDetail","diskDetail","batteryDetail"].forEach(id=>$(id).textContent="");
+  $("diskIoDetail").textContent="Read / Write rate";
+  $("networkQuality").textContent="Connection probe";
+  $("gpu").textContent="Unavailable";
+  $("gpuDetail").textContent=sysInfo?.gpu_adapters?.[0]||"Requires nvidia-smi";
+  $("battery").textContent="Unavailable";
+  $("cores").innerHTML="";$("cpuTable").innerHTML="";$("memTable").innerHTML="";
+  $("gpuProcesses").textContent="Unavailable";
+}
+
+function updateHealth(firingAlerts,s){
+  const badge=$("healthBadge");
+  if(firingAlerts.length||(s?.possible_thermal_throttling?.length)){
+    badge.textContent="Alert";badge.className="pill bad";
+  }else if(s&&(s.cpu>=80||s.ram>=85||!s.probe_ok)){
+    badge.textContent="Elevated";badge.className="pill warn";
+  }else{
+    badge.textContent="Healthy";badge.className="pill good";
+  }
+}
+
+function maybeNotify(firingAlerts,s){
+  if(!notifyEnabled||typeof Notification==="undefined"||Notification.permission!=="granted")return;
+  const currentKeys=new Set();
+  firingAlerts.forEach(a=>{
+    const key=`${a.metric}:${a.threshold}`;
+    currentKeys.add(key);
+    if(!notifiedKeys.has(key)){
+      notifiedKeys.add(key);
+      new Notification("System Monitor Alert",{body:`${a.metric}: ${Number(a.value).toFixed(1)} ≥ ${a.threshold}`});
+    }
+  });
+  for(const k of notifiedKeys){if(!currentKeys.has(k))notifiedKeys.delete(k)}
+}
+
+function renderEvents(){
+  const evts=(lastData?.events)||[];
+  const filter=$("eventFilter").value;
+  const filtered=evts.filter(e=>{
+    if(filter==="alert")return e.type==="alert";
+    if(filter==="spike")return e.type!=="alert";
+    return true;
+  });
+  $("events").innerHTML=filtered.length?filtered.map(e=>`<div class="item"><b>${esc(e.type)}</b> · ${new Date(e.time).toLocaleTimeString()}<br>${esc(e.message)}<br><small>Top before/after: ${esc(e.top_before?.[0]?.name||"—")} → ${esc(e.top_after?.[0]?.name||"—")}</small></div>`).join(""):"No matching events";
+}
+$("eventFilter").addEventListener("change",renderEvents);
+
+function update(data){
+  lastData=data;
+  if(data.system)sysInfo=data.system;
+  if(Array.isArray(data.history))historyCache=data.history;
+
+  if(sysInfo){
+    const up=data.sample?fmtUptime(data.sample.uptime_seconds):"—";
+    $("sysMeta").textContent=`${sysInfo.hostname} · ${sysInfo.os} · ${sysInfo.cpu_cores_physical}C/${sysInfo.cpu_cores_logical}T · up ${up}`;
+  }
+
+  const s=data.sample;
+  const firingAlerts=(data.alerts||[]).filter(a=>!a.pending);
+  const alertMessages=firingAlerts.map(a=>`${a.metric}: ${Number(a.value).toFixed(1)} ≥ ${a.threshold}`);
+  updateHealth(firingAlerts,s);
+  maybeNotify(firingAlerts,s);
+
+  if(s){
+    $("updated").textContent=`Updated ${new Date(s.timestamp).toLocaleTimeString()} · collector ${s.collector_ms ?? "—"} ms`;
+    $("cpu").textContent=s.cpu.toFixed(1)+"%";
+    $("cpuClock").textContent=s.cpu_frequency_mhz==null?"CPU clock unavailable":`${s.cpu_frequency_mhz.toFixed(0)} MHz`;
+    $("ram").textContent=s.ram.toFixed(1)+"%";
+    const swapTxt=s.swap?.percent==null?"":` · Swap ${s.swap.percent.toFixed(1)}%`;
+    $("ramDetail").textContent=`${(s.ram_used/1073741824).toFixed(1)} / ${(s.ram_total/1073741824).toFixed(1)} GB${swapTxt}`;
+    $("disk").textContent=s.disk.percent==null?"Unavailable":s.disk.percent.toFixed(1)+"%";
+    const parts=(s.partitions||[]).map(p=>`${p.mount.replace(/\\$/,"")} ${p.percent.toFixed(0)}%`).join(" · ");
+    $("diskDetail").textContent=s.disk.used==null?parts:`${(s.disk.used/1e9).toFixed(0)}/${(s.disk.total/1e9).toFixed(0)} GB${parts?" · "+parts:""}`;
+    $("diskIo").textContent=rate(s.disk_read_rate+s.disk_write_rate);
+    $("diskIoDetail").textContent=`R ${rate(s.disk_read_rate)} · W ${rate(s.disk_write_rate)}`;
+    $("latency").textContent=s.latency_ms==null?"Unavailable":s.latency_ms+" ms";
+    $("networkQuality").textContent=`Jitter ${s.network_quality.jitter_ms??"—"} ms · fail ${s.network_quality.probe_failure_percent}%`;
+    $("recv").textContent=rate(s.net_recv_rate);
+    $("sent").textContent=rate(s.net_sent_rate);
+    $("cpuTemp").textContent=s.cpu_temperature==null?"Unavailable":s.cpu_temperature.toFixed(1)+"°C";
+    $("cpuTempDetail").textContent=s.cpu_temperature==null?"Not exposed by OS":"Peak sensor";
+
+    const g=s.gpu;
+    $("gpu").textContent=g.available?g.usage.toFixed(1)+"%":"No NVIDIA";
+    $("gpuDetail").textContent=g.available
+      ?`${g.memory_used.toFixed(0)}/${g.memory_total.toFixed(0)} MB · ${g.temperature.toFixed(1)}°C · ${g.clock_mhz.toFixed(0)} MHz`
+      :(sysInfo?.gpu_adapters?.join(", ")||"nvidia-smi unavailable");
+
+    const batTxt=s.battery?`${s.battery.percent.toFixed(0)}%`:"Unavailable";
+    $("battery").textContent=batTxt;
+    const left=s.battery?fmtSecs(s.battery.seconds_left):"";
+    const therm=s.possible_thermal_throttling.length?" · Throttle risk!":"";
+    $("batteryDetail").textContent=(s.battery?(s.battery.plugged?"Plugged in":"On battery")+(left?" · "+left:""):"No battery")+therm;
+    $("batteryDetail").className=s.possible_thermal_throttling.length?"warn":"";
+
+    if(s.possible_thermal_throttling.length)alertMessages.push(...s.possible_thermal_throttling);
+
+    $("cores").innerHTML=s.per_core.map((v,i)=>`<div class="core-row"><span>Core ${i+1}</span><div class="bar-bg"><div class="bar-fill" style="width:${Math.min(100,v).toFixed(1)}%;background:${barColor(v)}"></div></div><span style="text-align:right">${v.toFixed(1)}%</span></div>`).join("");
+    $("cpuTable").innerHTML=procTable(s.top_cpu,"cpu","CPU");
+    $("memTable").innerHTML=procTable(s.top_memory,"memory","RAM");
+
+    $("gpuChartPanel").style.display=g.available?"block":"none";
+    $("gpuProcPanel").style.display=g.available?"block":"none";
+    if(g.available){
+      $("gpuProcesses").innerHTML=g.processes.length
+        ?`<table><tr><th>Process</th><th>PID</th><th>Memory</th></tr>${g.processes.map(p=>`<tr><td>${esc(p.name)}</td><td>${esc(p.pid)}</td><td>${esc(p.memory)} MB</td></tr>`).join("")}</table>`
+        :"No compute processes reported.";
+    }
+  }else{
+    clearSampleView(data.paused);
+  }
+
+  $("alert").style.display=alertMessages.length?"block":"none";
+  $("alert").textContent=alertMessages.join(" · ");
+
+  const leaks=data.leak_watch||[];
+  $("leaks").innerHTML=leaks.length?leaks.map(p=>`<div class="item">${esc(p.name)} (PID ${esc(p.pid)}): <b>+${p.growth_mb} MB</b> over ${p.window_seconds}s</div>`).join(""):"No sustained growth detected.";
+  renderEvents();
+
+  const hist=historyCache;
+  const ts=hist.map(x=>x.timestamp);
+  const cpuVals=hist.map(x=>x.cpu);
+  const ramVals=hist.map(x=>x.ram);
+  const recvVals=hist.map(x=>(x.net_recv_rate||0)/1024);
+  const sentVals=hist.map(x=>(x.net_sent_rate||0)/1024);
+  const dReadVals=hist.map(x=>(x.disk_read_rate||0)/1048576);
+  const dWriteVals=hist.map(x=>(x.disk_write_rate||0)/1048576);
+
+  $("cpuStats").textContent=seriesSummary(cpuVals,"%");
+  $("ramStats").textContent=seriesSummary(ramVals,"%");
+  $("netStats").textContent=`Down peak ${rate(Math.max(0,...hist.map(x=>x.net_recv_rate||0)))} · Up peak ${rate(Math.max(0,...hist.map(x=>x.net_sent_rate||0)))}`;
+  $("diskStats").textContent=`R peak ${Math.max(0,...dReadVals).toFixed(1)} MB/s · W peak ${Math.max(0,...dWriteVals).toFixed(1)} MB/s`;
+
+  drawChart("cpuChart",[{label:"CPU",values:cpuVals,color:"#6da8ff",fill:true}],{fixedMax:100,timestamps:ts});
+  drawChart("ramChart",[{label:"RAM",values:ramVals,color:"#49d7a0",fill:true}],{fixedMax:100,timestamps:ts});
+  drawChart("netChart",[
+    {label:"Download",values:recvVals,color:"#6da8ff",fill:true},
+    {label:"Upload",values:sentVals,color:"#be8cff",fill:false}
+  ],{minScale:10,formatY:v=>v>=1024?`${(v/1024).toFixed(1)}M`:`${Math.round(v)}K`,timestamps:ts});
+  drawChart("diskChart",[
+    {label:"Read",values:dReadVals,color:"#49d7a0",fill:true},
+    {label:"Write",values:dWriteVals,color:"#ffbd73",fill:false}
+  ],{minScale:1,formatY:v=>`${v.toFixed(1)}M`,timestamps:ts});
+
+  if(s?.gpu?.available){
+    const gpuVals=hist.map(x=>x.gpu?.available?x.gpu.usage:null);
+    $("gpuStats").textContent=seriesSummary(gpuVals,"%");
+    drawChart("gpuChart",[{label:"GPU",values:gpuVals,color:"#be8cff",fill:true}],{fixedMax:100,timestamps:ts});
+  }
+
+  isPaused=Boolean(data.paused);
+  $("pause").textContent=isPaused?"Resume":"Pause";
+  if($("connBadge").textContent!=="Reconnecting"){
+    $("connBadge").textContent=isPaused?"Paused":"Live SSE";
+    $("connBadge").className=isPaused?"pill warn":"pill good";
+  }
+
+  const settingsFocused=settingsIds.some(id=>document.activeElement===$(id));
+  if(!settingsDirty&&!settingsFocused){
+    if(data.interval!=null)$("interval").value=data.interval;
+    if(data.probe_target){
+      $("probeHost").value=data.probe_target.host;
+      $("probePort").value=data.probe_target.port;
+    }
+  }
+
+  const st=data.speedtest;
+  if(st){
+    $("speedResult").textContent=st.running?"Speed test running…":st.error?`Failed: ${st.error}`:st.result
+      ?`Download ${st.result.download_mbps} Mbps · Upload ${st.result.upload_mbps} Mbps · Ping ${st.result.ping_ms} ms`:"Not run";
+  }
+
+  const config=data.alert_config;
+  const alertFocused=alertFieldIds.some(id=>document.activeElement===$(id));
+  if(config&&!alertsDirty&&!alertFocused){
+    $("aCpuTemp").value=config.cpu_temp;$("aGpuTemp").value=config.gpu_temp;
+    $("aCpu").value=config.cpu;$("aRam").value=config.ram;$("aLatency").value=config.latency;
+    $("aHold").value=config.hold_seconds;$("aCooldown").value=config.cooldown_seconds;
+    $("aHysteresis").value=config.hysteresis??2;
+  }
+
+  const activeSession=data.active_session;
+  $("sessionStatus").textContent=activeSession?`Recording session: ${activeSession.name} (${activeSession.count} samples)`:"No active session";
+  $("sessionStart").disabled=Boolean(activeSession);
+  $("sessionStop").disabled=!activeSession;
+
+  if(Array.isArray(data.sessions)){
+    const list=data.sessions;
+    ["sessionA","sessionB"].forEach((id,idx)=>{
+      const select=$(id),selected=select.value;
+      if(!list.length){select.innerHTML='<option value="">No saved sessions</option>';return}
+      select.innerHTML=list.map(x=>`<option value="${esc(x.id)}">${esc(x.name)} (${x.count})</option>`).join("");
+      if(list.some(x=>x.id===selected))select.value=selected;
+      else if(idx===1&&list.length>1)select.value=list[1].id;
+    });
+  }
+}
+
+function applyTick(tick){
+  if(tick.history_point){
+    historyCache.push(tick.history_point);
+    if(historyCache.length>600)historyCache.shift();
+  }
+  update({...(lastData||{}),...tick,history:historyCache});
+}
+
+async function poll(){
+  try{const r=await fetch("/api/data");update(await r.json())}
+  catch(e){$("updated").textContent="Cannot reach local monitor server"}
+}
+
+function connectStream(){
+  if(typeof EventSource==="undefined"){poll();setInterval(poll,1000);return}
+  const es=new EventSource("/api/stream");
+  es.addEventListener("init",ev=>{
+    $("connBadge").textContent="Live SSE";$("connBadge").className="pill good";
+    update(JSON.parse(ev.data));
+  });
+  es.addEventListener("tick",ev=>applyTick(JSON.parse(ev.data)));
+  es.addEventListener("state",ev=>update(JSON.parse(ev.data)));
+  es.onerror=()=>{
+    $("connBadge").textContent="Reconnecting";$("connBadge").className="pill bad";
+  };
+}
+
+async function post(path,body={}){
+  const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const d=await r.json();
+  if(!r.ok)throw Error(d.error||"Request failed");
+  return d;
+}
+
+async function refreshProcessExplorer(){
+  try{
+    const q=encodeURIComponent($("procSearch").value.trim());
+    const sort=encodeURIComponent($("procSort").value);
+    const r=await fetch(`/api/processes?q=${q}&sort=${sort}&limit=40`);
+    const d=await r.json();
+    const colKey=sort==="memory"?"memory":"cpu";
+    const colLabel=sort==="memory"?"RAM":"CPU";
+    $("procSearchTable").innerHTML=`<small class="muted">Showing ${d.processes.length} of ${d.total} matching processes</small>`+procTable(d.processes,colKey,colLabel,true);
+  }catch(e){showToast("Failed to load processes")}
+}
+$("procRefresh").onclick=refreshProcessExplorer;
+$("procSort").onchange=refreshProcessExplorer;
+$("procSearch").addEventListener("input",()=>{clearTimeout(procTimer);procTimer=setTimeout(refreshProcessExplorer,180)});
+
+document.addEventListener("click",async ev=>{
+  const btn=ev.target.closest(".kill-btn");
+  if(!btn)return;
+  const pid=Number(btn.dataset.pid),name=btn.dataset.name;
+  if(!await askConfirm(`Terminate "${name}" (PID ${pid})?`))return;
+  try{
+    await post("/api/process/kill",{pid});
+    showToast(`Sent terminate signal to ${name} (${pid})`);
+    refreshProcessExplorer();
+  }catch(e){showToast(e.message)}
+});
+
+$("apply").onclick=async()=>{
+  try{
+    await post("/api/settings",{
+      interval:Number($("interval").value),
+      probe_host:$("probeHost").value.trim(),
+      probe_port:Number($("probePort").value),
+    });
+    settingsDirty=false;showToast("Settings updated");
+  }catch(e){showToast(e.message)}
+};
+$("pause").onclick=async()=>{try{await post("/api/pause",{paused:!isPaused})}catch(e){showToast(e.message)}};
+$("speed").onclick=async()=>{try{await post("/api/speedtest");showToast("Speed test started")}catch(e){showToast(e.message)}};
+$("notifyBtn").onclick=async()=>{
+  if(typeof Notification==="undefined"){showToast("Browser notifications unavailable");return}
+  if(!notifyEnabled){
+    const perm=await Notification.requestPermission();
+    if(perm!=="granted"){showToast("Notification permission denied");return}
+  }
+  notifyEnabled=!notifyEnabled;
+  $("notifyBtn").textContent=notifyEnabled?"Alerts: On":"Alerts: Off";
+  showToast(notifyEnabled?"Desktop alert notifications enabled":"Desktop notifications muted");
+};
+$("reset").onclick=async()=>{
+  if(!await askConfirm("Delete CSV history and in-memory events?"))return;
+  try{await post("/api/history/reset");showToast("History cleared")}catch(e){showToast(e.message)}
+};
+$("saveAlerts").onclick=async()=>{
+  try{
+    await post("/api/alerts",{
+      cpu_temp:+$("aCpuTemp").value,gpu_temp:+$("aGpuTemp").value,cpu:+$("aCpu").value,
+      ram:+$("aRam").value,latency:+$("aLatency").value,hold_seconds:+$("aHold").value,
+      cooldown_seconds:+$("aCooldown").value,hysteresis:+$("aHysteresis").value
+    });
+    alertsDirty=false;showToast("Alert thresholds saved");
+  }catch(e){showToast(e.message)}
+};
+$("sessionStart").onclick=async()=>{try{await post("/api/session/start",{name:$("sessionName").value||"Session"});showToast("Session recording started")}catch(e){showToast(e.message)}};
+$("sessionStop").onclick=async()=>{try{await post("/api/session/stop");showToast("Session saved")}catch(e){showToast(e.message)}};
+$("deleteSession").onclick=async()=>{
+  const id=$("sessionA").value;if(!id)return;
+  if(!await askConfirm("Delete selected session A?"))return;
+  try{await post("/api/session/delete",{id});$("comparison").textContent="No comparison selected";showToast("Session deleted")}catch(e){showToast(e.message)}
+};
+$("compare").onclick=async()=>{
+  try{
+    const r=await post("/api/session/compare",{ids:[$("sessionA").value,$("sessionB").value]});
+    const list=r.sessions||[];
+    if(!list.length){$("comparison").textContent="Select saved sessions to compare.";return}
+    let deltaHtml="";
+    if(list.length===2){
+      const [a,b]=list;
+      const fmtDelta=(va,vb,unit="")=>{
+        if(va==null||vb==null)return"—";
+        const d=vb-va,cls=d>0?"delta-up":d<0?"delta-down":"";
+        return`<span class="${cls}">${d>=0?"+":""}${d.toFixed(1)}${unit}</span>`;
+      };
+      deltaHtml=`<div class="item"><b>Delta (B vs A)</b><br>CPU avg: ${fmtDelta(a.cpu.average,b.cpu.average,"%")} · RAM avg: ${fmtDelta(a.ram.average,b.ram.average,"%")} · Latency avg: ${fmtDelta(a.latency_ms.average,b.latency_ms.average," ms")}</div>`;
+    }
+    $("comparison").innerHTML=list.map(s=>`<div class="item"><b>${esc(s.name)}</b> (${s.count} samples)<br>CPU avg/peak: ${s.cpu.average??"—"} / ${s.cpu.peak??"—"}% · RAM avg/peak: ${s.ram.average??"—"} / ${s.ram.peak??"—"}% · Latency avg/peak: ${s.latency_ms.average??"—"} / ${s.latency_ms.peak??"—"} ms<br><small>Net down avg: ${rate(s.net_recv_rate?.average)} · Disk read avg: ${rate(s.disk_read_rate?.average)}</small></div>`).join("")+deltaHtml;
+  }catch(e){showToast(e.message)}
+};
+
+window.addEventListener("resize",()=>{if(lastData)update(lastData)});
+connectStream();
+</script>
+</body>
+</html>

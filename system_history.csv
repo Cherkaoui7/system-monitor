@@ -1,0 +1,7 @@
+timestamp,cpu_percent,ram_percent,swap_percent,disk_percent,disk_read_bytes_sec,disk_write_bytes_sec,net_sent_bytes_sec,net_recv_bytes_sec,latency_ms,probe_ok,cpu_temperature_c,cpu_frequency_mhz,gpu_usage_percent,gpu_memory_used_mb,gpu_temperature_c,battery_percent,battery_plugged
+2026-12-03T16:42:22+00:00,0.0,58.4,4.3,69.2,0.0,0.0,0.0,0.0,19.5,True,,1600.0,,,,38,False
+2026-12-03T16:42:23+00:00,16.2,58.5,4.3,69.2,0.0,0.0,106.8,53.4,1547.0,True,,1600.0,,,,38,False
+2026-12-03T16:42:24+00:00,19.8,58.5,4.3,69.2,0.0,228087.4,215.2,164.2,269.2,True,,1600.0,,,,38,False
+2026-12-03T16:42:25+00:00,17.2,58.8,4.3,69.2,6236800.5,60713.6,3541.6,10694.0,269.2,True,,1600.0,,,,38,False
+2026-12-03T16:42:26+00:00,62.4,60.4,4.3,69.2,20580599.2,6220001.1,217.1,114.2,31.7,True,,1600.0,,,,38,False
+2026-12-03T16:42:27+00:00,67.7,62.3,4.3,69.2,1620433.4,3946361.7,3948.8,12946.4,31.7,True,,1600.0,,,,38,False
